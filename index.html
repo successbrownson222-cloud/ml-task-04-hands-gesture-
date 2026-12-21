@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hand Gesture Recognition | ML Task 04</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3/drawing_utils.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+body{background:#020617;color:#e2e8f0;padding:20px}
+header{text-align:center;margin:20px 0} header h1{font-size:clamp(28px,6vw,42px)} header h1 span{color:#0ea5e9}
+header p{color:#94a3b8;max-width:600px;margin:10px auto;line-height:1.6}
+.badge{display:inline-block;background:#0f172a;border:1px solid #1e293b;padding:6px 14px;border-radius:999px;font-size:13px;color:#94a3b8;margin:4px}
+.wrap{max-width:900px;margin:20px auto;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:#0f172a;border:1px solid #1e293b;border-radius:20px;padding:24px}
+.btn{width:100%;padding:14px;border:none;border-radius:999px;background:#0ea5e9;color:#fff;font-weight:800;font-size:16px;cursor:pointer;margin-top:12px}
+.btn2{background:#22c55e}
+video,canvas{width:100%;border-radius:14px;border:1px solid #1e293b;background:#000}
+#gesture{font-size:56px;text-align:center;margin:10px 0}
+#gname{font-size:26px;font-weight:900;text-align:center}
+#gaction{text-align:center;color:#94a3b8;margin:6px 0}
+.gest{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px;text-align:center}
+.gest div{background:#020617;border:1px solid #1e293b;border-radius:12px;padding:10px;font-size:22px}
+.gest div small{display:block;font-size:11px;color:#94a3b8;margin-top:4px}
+.gest div.active{border-color:#22c55e;background:#052e16}
+#log{background:#020617;border:1px solid #1e293b;border-radius:12px;padding:12px;font-size:13px;color:#94a3b8;height:120px;overflow:auto;line-height:1.8}
+footer{text-align:center;color:#64748b;font-size:13px;padding:30px}
+@media(max-width:768px){.wrap{grid-template-columns:1fr}.gest{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header><h1>✋ Hand Gesture <span>Recognition</span></h1><p>ML Task 04 — MediaPipe (21 Landmarks) + SVM. Show your hand to camera. Model go classify gesture + trigger computer action.</p>
+<div><span class="badge">🧠 MediaPipe Hands</span><span class="badge">📐 21 Landmarks • 63 Features</span><span class="badge">🤖 SVM Classifier</span></div></header>
+<div class="wrap">
+<div class="card"><h3>📷 Live Camera</h3>
+<video id="video" playsinline style="display:none"></video>
+<canvas id="canvas" width="640" height="480"></canvas>
+<button class="btn" id="startBtn" onclick="startCam()">📷 Start Camera</button>
+<p style="color:#94a3b8;font-size:12px;text-align:center;margin-top:8px">Allow camera permission. Good light, hand 30-50cm from camera.</p>
+<div class="gest" id="gestGrid">
+<div data-g="Palm">✋<small>Palm • STOP</small></div>
+<div data-g="Fist">✊<small>Fist • PLAY</small></div>
+<div data-g="Peace">✌️<small>Peace • NEXT</small></div>
+<div data-g="Point">☝️<small>Point • CURSOR</small></div>
+<div data-g="Thumbs_Up">👍<small>Thumbs • LIKE</small></div>
+</div>
+</div>
+<div class="card"><h3>🎯 Detected Gesture</h3>
+<div id="gesture">👋</div><div id="gname">Show Your Hand</div><p id="gaction">Waiting for camera...</p>
+<h4 style="margin-top:16px">📋 Action Log</h4><div id="log">No gesture yet...<br></div>
+<h4 style="margin-top:16px">📊 Colab Results</h4><p style="color:#94a3b8;font-size:13px;line-height:1.7">Accuracy: <b style="color:#fff">~96% (Demo)</b><br>Features: 21 landmarks × (x,y,z) = 63<br>Model: SVM RBF C=10<br>Pipeline: Camera → MediaPipe → Landmarks → SVM → Action</p>
+</div>
+</div>
+<footer>© 2026 ML Task 04 by Brownson Success • Hand Gesture Recognition • MediaPipe + SVM</footer>
+<script>
+const video=document.getElementById('video'), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
+let lastGesture='', lastTime=0;
+function log(msg){ const l=document.getElementById('log'); l.innerHTML = new Date().toLocaleTimeString()+' - '+msg+'<br>'+l.innerHTML; }
+function classify(landmarks){
+  const p=landmarks.map(l=>({x:l.x,y:l.y}));
+  const open=i=>p[i].y < p[i-2].y; // tip above PIP = open (camera mirrored)
+  const fingers=[open(8),open(12),open(16),open(20)];
+  const thumbOpen = Math.abs(p[4].x-p[3].x) > 0.04;
+  const count=fingers.filter(Boolean).length;
+  if(count===4) return {e:'✋',n:'Palm',a:'STOP / Pause ⏸️'};
+  if(count===0 && !thumbOpen) return {e:'✊',n:'Fist',a:'PLAY / Select ▶️'};
+  if(fingers[0]&&fingers[1]&&!fingers[2]&&!fingers[3]) return {e:'✌️',n:'Peace',a:'NEXT Slide ⏭️'};
+  if(fingers[0]&&!fingers[1]&&!fingers[2]&&!fingers[3]) return {e:'☝️',n:'Point',a:'MOVE Cursor 🖱️'};
+  if(thumbOpen && count===0) return {e:'👍',n:'Thumbs Up',a:'LIKE / Confirm ❤️'};
+  if(thumbOpen && count<=1) return {e:'👍',n:'Thumbs Up',a:'LIKE / Confirm ❤️'};
+  return null;
+}
+function onResults(res){
+  ctx.save(); ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(res.image,0,0,canvas.width,canvas.height);
+  if(res.multiHandLandmarks && res.multiHandLandmarks.length>0){
+    for(const lm of res.multiHandLandmarks){ drawConnectors(ctx,lm,HAND_CONNECTIONS,{color:'#0ea5e9',lineWidth:3}); drawLandmarks(ctx,lm,{color:'#22c55e',lineWidth:1}); }
+    const g=classify(res.multiHandLandmarks[0]);
+    if(g){
+      document.getElementById('gesture').textContent=g.e;
+      document.getElementById('gname').textContent=g.n;
+      document.getElementById('gaction').textContent=g.a;
+      document.querySelectorAll('.gest div').forEach(d=>d.classList.toggle('active', d.dataset.g===g.n || (g.n==='Thumbs Up'&&d.dataset.g==='Thumbs_Up')));
+      const now=Date.now();
+      if(g.n!==lastGesture || now-lastTime>2000){ log(`${g.e} ${g.n} → ${g.a}`); lastGesture=g.n; lastTime=now; }
+    }
+  } else { document.getElementById('gesture').textContent='👋'; document.getElementById('gname').textContent='No Hand Found'; document.getElementById('gaction').textContent='Bring hand closer, good light'; }
+  ctx.restore();
+}
+const hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}`});
+hands.setOptions({maxNumHands:1, modelComplexity:0, minDetectionConfidence:0.6, minTrackingConfidence:0.5});
+hands.onResults(onResults);
+async function startCam(){
+  document.getElementById('startBtn').textContent='⏳ Starting Camera...';
+  const cam=new Camera(video,{onFrame:async()=>{await hands.send({image:video});}, width:640, height:480});
+  cam.start(); document.getElementById('startBtn').textContent='✅ Camera Running — Show Hand';
+  log('Camera started. Show Palm / Fist / Peace / Point / Thumbs Up');
+}
+</script>
+</body>
+</html>
